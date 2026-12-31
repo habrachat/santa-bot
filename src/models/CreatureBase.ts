@@ -11,6 +11,7 @@ export interface Evolution {
 }
 
 export interface CreatureBase {
+  id: string;
   name: string;
   evolutions: Evolution[];
 }

@@ -1,4 +1,4 @@
-import fs from 'fs';
+import GameStore from './GameStore.ts';
 import { getRandomItem, formatCreatureDisplay, formatInventory } from '../utils/helpers.ts';
 import { Creature } from '../models/Creature.ts';
 import { Item, UserProfile } from '../models/UserProfile.ts';
@@ -9,21 +9,25 @@ import SSHChatBot from '../lib/SSHChatBot.ts';
 import creatures from '../data/creatures.ts';
 import { CreatureBase } from '../models/CreatureBase.ts';
 
+const EVENT_LIFETIME = 120_000;
+const CHALLENGE_LIFETIME = 60_000;
+
 export default class GameManager {
   bot: SSHChatBot;
-  userProfiles: { [key: string]: UserProfile } = {};
-  i18n: I18nManager;
+  i18n = new I18nManager(GAME_CONFIG.LOCALE);
+  store = new GameStore();
+  userProfiles = this.store.profiles;
   activity = 0;
   spawnActivity = 0;
-  activeCatchEvent: { creature: CreatureBase, claimed: boolean } | null;
-  activeCollectEvent: { collectable: Item | { coins: number }, claimed: boolean } | null;
+  activeCatchEvent: { creature: CreatureBase, expiresAt: number } | null;
+  activeCollectEvent: { collectable: Item | { coins: number }, expiresAt: number } | null;
 
   commands: { [key: string]: (nickname: string, ...attrs: string[]) => void } = {
     catch: this.handleCatchEvent,
     collect: this.handleCollectEvent,
     profile: this.showProfile,
     choose: this.chooseCreature,
-    help: this.showHelp,
+    santa: this.showHelp,
     battle: this.handleBattleRequest,
     accept: this.handleBattleAccept,
     decline: this.handleBattleDecline,
@@ -34,26 +38,27 @@ export default class GameManager {
     this.bot = bot;
     this.activeCatchEvent = null;
     this.activeCollectEvent = null;
-    this.i18n = new I18nManager(GAME_CONFIG.LOCALE);
-    this.loadProfiles();
-  }
-
-  loadProfiles() {
-    try {
-      const profiles = JSON.parse(fs.readFileSync('./data/profiles.json', 'utf-8'));
-      
-      for (const nickname of Object.keys(profiles)) {
-        const newProfile = UserProfile.fromJSON(profiles[nickname]);
-        this.userProfiles[nickname] = newProfile;
-      };
-    } catch (error) {
-      console.error('Failed to load profiles:', error);
-      this.userProfiles = {};
+    for (const { kind, value, expiresAt } of this.store.events()) {
+      if (!Number.isSafeInteger(expiresAt) || expiresAt < 0)
+        throw new Error('Invalid event deadline');
+      if (kind === 'catch') {
+        const creature = creatures.find(c => c.id === value);
+        if (!creature) throw new Error('Unknown catch event');
+        this.activeCatchEvent = { creature, expiresAt };
+      } else if (kind === 'collect') {
+        const collectable = typeof value === 'number' && value > 0 ? { coins: value } : items.find(i => i.name === value);
+        if (!collectable) throw new Error('Unknown collect event');
+        this.activeCollectEvent = { collectable, expiresAt };
+      } else throw new Error('Unknown event type');
     }
   }
 
-  saveProfiles() {
-    fs.writeFileSync('./data/profiles.json', JSON.stringify(this.userProfiles, null, 2));
+  resume() {
+    this.announce('catch');
+    this.announce('collect');
+    for (const [opponent, profile] of Object.entries(this.userProfiles))
+      for (const [challenger, expiresAt] of profile.challenges)
+        if (expiresAt === 0) this.announceChallenge(challenger, opponent);
   }
 
   getOrCreateProfile(nickname: string) {
@@ -67,10 +72,11 @@ export default class GameManager {
     this.activity++;
     
     if (message.startsWith(GAME_CONFIG.COMMAND_PREFIX)) {
-      const [command, ...args] = message.split(' ').map(arg => arg.replace(/[^A-z0-9А-я\[\]]/g, ''));
-      if (this.commands[command]) {
+      const [command, argument = ''] = message.slice(GAME_CONFIG.COMMAND_PREFIX.length).trim().split(/\s+(.+)/);
+      if (Object.hasOwn(this.commands, command)) {
         console.log(`Resolving command "${command}" for ${nickname}`);
-        this.commands[command].bind(this)(nickname, ...args);
+        if (this.bot.busy && command !== 'catch' && command !== 'collect') return this.bot.reportBusy();
+        this.commands[command].call(this, nickname, argument);
         return;
       }
     }
@@ -81,87 +87,105 @@ export default class GameManager {
     if (this.activity < GAME_CONFIG.MIN_ACTIVITY_THRESHOLD)
       return;
 
-    if (Math.random() > GAME_CONFIG.ACTIVITY_DECAY_CHANCE) {
+    if (Math.random() < GAME_CONFIG.ACTIVITY_DECAY_CHANCE) {
       this.activity = Math.round(this.activity / GAME_CONFIG.ACTIVITY_DECAY_FACTOR);
     }
   }
 
+  private expireEvents() {
+    const now = Date.now();
+    if (this.activeCatchEvent?.expiresAt && this.activeCatchEvent.expiresAt <= now) this.activeCatchEvent = null;
+    if (this.activeCollectEvent?.expiresAt && this.activeCollectEvent.expiresAt <= now) this.activeCollectEvent = null;
+  }
+
   spawnRandomEvent() {
-    if (this.activity < GAME_CONFIG.MIN_ACTIVITY_THRESHOLD)
+    this.expireEvents();
+    if (this.bot.busy || this.activity < GAME_CONFIG.MIN_ACTIVITY_THRESHOLD)
       return;
 
     if (Math.random() < Math.min(0.9, this.spawnActivity * 0.1)) {
       this.spawnActivity--;
       return;
     }
-    
-    this.spawnActivity++;
-
-    if (Math.random() > GAME_CONFIG.CATCH_EVENT_WEIGHT) {
-      if (!this.activeCatchEvent)
-        this.announceCatchEvent();
+    if (Math.random() < GAME_CONFIG.CATCH_EVENT_WEIGHT) {
+      if (this.activeCatchEvent) return;
+      this.announceCatchEvent();
     } else {
-      if (!this.activeCollectEvent)
-        this.announceCollectEvent();
+      if (this.activeCollectEvent) return;
+      this.announceCollectEvent();
     }
+    this.spawnActivity++;
   }
 
   announceCatchEvent() {
     const creature = getRandomItem(creatures);
-    this.activeCatchEvent = { creature, claimed: false };
-
-    this.bot.send(this.i18n.t('events.wild_creature_appears', {
-      name: creature.name
-    }));
+    this.store.saveEvent('catch', creature.id);
+    this.activeCatchEvent = { creature, expiresAt: 0 };
+    this.announce('catch');
   }
 
   announceCollectEvent() {
     const coins = Math.floor(Math.random() * (GAME_CONFIG.MAX_COINS_DROP - GAME_CONFIG.MIN_COINS_DROP + 1)) + GAME_CONFIG.MIN_COINS_DROP;
-    this.activeCollectEvent = {
-      collectable: Math.random() < 0.5 ? getRandomItem(items) : { coins },
-      claimed: false
-    };
+    const collectable = Math.random() < 0.5 ? getRandomItem(items) : { coins };
+    this.store.saveEvent('collect', 'coins' in collectable ? coins : collectable.name);
+    this.activeCollectEvent = { collectable, expiresAt: 0 };
+    this.announce('collect');
+  }
 
-    this.bot.send(this.i18n.t('events.item_appears'));
+  private announce(kind: 'catch' | 'collect') {
+    const event = kind === 'catch' ? this.activeCatchEvent : this.activeCollectEvent;
+    if (event?.expiresAt !== 0) return;
+    const text = 'creature' in event
+      ? this.i18n.t('events.wild_creature_appears', { name: event.creature.name })
+      : this.i18n.t('events.item_appears');
+    this.bot.send(text, () => {
+      const deadline = Date.now() + EVENT_LIFETIME;
+      this.store.activateEvent(kind, deadline);
+      event.expiresAt = deadline;
+    });
   }
 
   handleCatchEvent(nickname: string) {
-    if (this.activeCatchEvent && !this.activeCatchEvent.claimed) {
-      this.activeCatchEvent.claimed = true;
+    this.expireEvents();
+    if (this.activeCatchEvent && this.activeCatchEvent.expiresAt !== 0) {
       const profile = this.getOrCreateProfile(nickname);
 
-      profile.addCreature(new Creature(this.activeCatchEvent.creature));
+      const { creature } = this.activeCatchEvent;
+      profile.addCreature(new Creature(creature));
+      this.store.save([nickname], 'catch');
+      this.activeCatchEvent = null;
 
       this.bot.send(this.i18n.t('events.catch_success', {
         player: nickname,
-        creature: this.activeCatchEvent.creature.name
+        creature: creature.name
       }));
-
-      this.activeCatchEvent = null;
     }
   }
 
   handleCollectEvent(nickname: string) {
-    if (this.activeCollectEvent && !this.activeCollectEvent.claimed) {
-      this.activeCollectEvent.claimed = true;
+    this.expireEvents();
+    if (this.activeCollectEvent && this.activeCollectEvent.expiresAt !== 0) {
       const profile = this.getOrCreateProfile(nickname);
       const collectable = this.activeCollectEvent.collectable;
 
+      let message;
       if ('coins' in collectable) {
         profile.addCoins(collectable.coins);
-        this.bot.send(this.i18n.t('events.collect_coins', {
+        message = this.i18n.t('events.collect_coins', {
           player: nickname,
           amount: collectable.coins
-        }));
+        });
       } else {
         profile.addItem(collectable.name);
-        this.bot.send(this.i18n.t('events.collect_item', {
+        message = this.i18n.t('events.collect_item', {
           player: nickname,
           item: collectable.name
-        }));
+        });
       }
 
+      this.store.save([nickname], 'collect');
       this.activeCollectEvent = null;
+      this.bot.send(message);
     }
   }
 
@@ -171,10 +195,10 @@ export default class GameManager {
       return;
     }
 
-    const profile = this.getOrCreateProfile(nickname);
-    const item = items.find(i => i.name.toLowerCase() === itemName.trim().toLowerCase());
+    const profile = this.userProfiles[nickname];
+    const item = items.find(i => i.name.toLowerCase() === itemName.trim().replace(/\s+/g, ' ').toLowerCase());
 
-    if (!item || !profile.items[item.name] || profile.items[item.name] <= 0) {
+    if (!item || !profile?.hasItem(item.name)) {
       this.bot.send(this.i18n.t('items.no_item', {
         player: nickname,
         item: item?.name || itemName
@@ -182,20 +206,25 @@ export default class GameManager {
       return;
     }
 
-    if (!profile.getActiveCreature()) {
+    const creature = profile.getActiveCreature();
+    if (!creature) {
       this.bot.send(this.i18n.t('items.no_creatures', {
         player: nickname
       }));
       return;
     }
 
-    if (item.effect(profile.getActiveCreature(), this.bot.send.bind(this.bot))) {
+    creature.refillEnergy();
+    const messages: string[] = [];
+    if (item.effect(creature, text => messages.push(text))) {
+      profile.removeItem(item.name);
+      this.store.save([nickname]);
+      for (const text of messages) this.bot.send(text);
       this.bot.send(this.i18n.t('items.use_success', {
         player: nickname,
-        item: itemName,
-        creature: profile.getActiveCreature().name
+        item: item.name,
+        creature: creature.name
       }));
-      profile.removeItem(itemName);
     } else {
       this.bot.send(this.i18n.t('items.use_fail', {
         item: itemName
@@ -208,42 +237,62 @@ export default class GameManager {
       this.bot.send(this.i18n.t('battles.usage'));
       return;
     }
-    if (opponent === config.username) {
-      this.bot.send(this.i18n.t('battles.cant_fight_me'));
+    if (opponent === config.username || opponent === challenger) {
+      this.bot.send(this.i18n.t('battles.invalid_opponent'));
       return;
     }
-    const challengerProfile = this.getOrCreateProfile(challenger);
-    const opponentProfile = this.getOrCreateProfile(opponent);
+    const challengerProfile = this.userProfiles[challenger];
+    const opponentProfile = this.userProfiles[opponent];
 
-    if (!challengerProfile.getActiveCreature() || !opponentProfile.getActiveCreature()) {
+    if (!challengerProfile?.getActiveCreature() || !opponentProfile?.getActiveCreature()) {
       this.bot.send(this.i18n.t('battles.no_creatures', {
         player: challenger
       }));
       return;
     }
 
-    opponentProfile.battleRequest = { from: challenger };
+    const deadline = opponentProfile.challenges.get(challenger);
+    if (deadline !== undefined && (!deadline || deadline > Date.now())) {
+      this.bot.send(this.i18n.t('battles.pending', { opponent }));
+      return;
+    }
+    opponentProfile.challenges.set(challenger, 0);
+    this.store.save([opponent]);
+    this.announceChallenge(challenger, opponent);
+  }
 
+  private announceChallenge(challenger: string, opponent: string) {
     this.bot.send(this.i18n.t('battles.challenge', {
       challenger,
       opponent
-    }));
+    }), () => {
+      this.userProfiles[opponent].challenges.set(challenger, Date.now() + CHALLENGE_LIFETIME);
+      this.store.save([opponent]);
+    });
   }
 
-  handleBattleAccept(nickname: string) {
-    const opponentProfile = this.getOrCreateProfile(nickname);
-    const challenger = opponentProfile.battleRequest?.from;
-
-    if (!challenger) {
-      this.bot.send(this.i18n.t('battles.no_battles', {
-        player: nickname
-      }));
+  private selectChallenge(nickname: string, input: string) {
+    const challenges = this.userProfiles[nickname]?.challenges;
+    const names: string[] = [];
+    for (const [name, deadline] of challenges ?? []) {
+      if (deadline > Date.now()) names.push(name);
+      else if (deadline) challenges?.delete(name);
+    }
+    if (!names.length) {
+      this.bot.send(this.i18n.t('battles.no_battles', { player: nickname }));
       return;
     }
+    if (names.includes(input)) return input;
+    this.bot.send(this.i18n.t('battles.choose', { names: names.join(', ') }));
+  }
 
-    const challengerProfile = this.getOrCreateProfile(challenger);
+  handleBattleAccept(nickname: string, input: string) {
+    const challenger = this.selectChallenge(nickname, input);
+    if (!challenger) return;
+    const opponentProfile = this.userProfiles[nickname];
+    const challengerProfile = this.userProfiles[challenger];
 
-    const challengerCreature = challengerProfile.getActiveCreature();
+    const challengerCreature = challengerProfile?.getActiveCreature();
     const opponentCreature = opponentProfile.getActiveCreature();
 
     if (!challengerCreature || !opponentCreature) {
@@ -266,10 +315,17 @@ export default class GameManager {
     const challengerScore = challengerCreature.calculateBattleScore(opponentCreature);
     const opponentScore = opponentCreature.calculateBattleScore(challengerCreature);
 
-    const winner = challengerScore > opponentScore ? challenger : nickname;
-    const loser = challengerScore > opponentScore ? nickname : challenger;
+    const won = challengerScore === opponentScore ? Math.random() < 0.5 : challengerScore > opponentScore;
+    const winner = won ? challenger : nickname;
+    const loser = won ? nickname : challenger;
     const winnerProfile = this.getOrCreateProfile(winner);
     const loserProfile = this.getOrCreateProfile(loser);
+
+    challengerCreature.energy--;
+    opponentCreature.energy--;
+    opponentProfile.challenges.delete(challenger);
+    const reward = this.handlePostBattleRewards(winner, loser, winnerProfile, loserProfile);
+    this.store.save([winner, loser]);
 
     this.bot.send(this.i18n.t('battles.victory', {
       winner,
@@ -277,23 +333,15 @@ export default class GameManager {
       loser,
       loserCreature: loserProfile.getActiveCreature().name
     }));
-
-    challengerCreature.energy--;
-    opponentCreature.energy--;
-
-    this.handlePostBattleRewards(winner, loser, winnerProfile, loserProfile);
-
-    opponentProfile.clearBattleRequest();
+    if (reward) this.bot.send(reward);
   }
 
-  handleBattleDecline(nickname: string) {
-    const profile = this.getOrCreateProfile(nickname);
-    if (profile.battleRequest) {
-      delete profile.battleRequest;
-      this.bot.send(this.i18n.t('battles.declined', {
-        player: nickname
-      }));
-    }
+  handleBattleDecline(nickname: string, input: string) {
+    const challenger = this.selectChallenge(nickname, input);
+    if (!challenger) return;
+    this.userProfiles[nickname].challenges.delete(challenger);
+    this.store.save([nickname]);
+    this.bot.send(this.i18n.t('battles.declined', { player: nickname, challenger }));
   }
 
   handlePostBattleRewards(winner: string, loser: string, winnerProfile: UserProfile, loserProfile: UserProfile) {
@@ -301,58 +349,68 @@ export default class GameManager {
     if (stolenItem) {
       loserProfile.removeItem(stolenItem);
       winnerProfile.addItem(stolenItem);
-      this.bot.send(this.i18n.t('battles.item_stolen', {
+      return this.i18n.t('battles.item_stolen', {
         winner,
         item: stolenItem,
         loser
-      }));
+      });
     }
 
     else if (loserProfile.coins > 0) {
       const amount = Math.min(
         loserProfile.coins,
-        Math.round(Math.random() * GAME_CONFIG.MAX_COINS_DROP)
+        1 + Math.floor(Math.random() * GAME_CONFIG.MAX_COINS_DROP)
       );
       loserProfile.removeCoins(amount);
       winnerProfile.addCoins(amount);
-      this.bot.send(this.i18n.t('battles.coins_stolen', {
+      return this.i18n.t('battles.coins_stolen', {
         winner,
         amount,
         loser
-      }));
+      });
     }
   }
 
   showProfile(nickname: string) {
-    const profile = this.getOrCreateProfile(nickname);
+    const profile = this.userProfiles[nickname] ?? new UserProfile();
     profile.creatures.forEach(c => c.refillEnergy());
 
-    this.bot.send([
+    const text = [
       this.i18n.t('profile.header', { player: nickname }),
       this.i18n.t('profile.creatures', {
-        creatures: profile.creatures.map((c, i) => formatCreatureDisplay(c, profile.creatures.length > 1 && profile.activeCreatureIndex === i)).join(', ')
+        creatures: profile.creatures.map((c, i) => (i + 1) + '. ' + formatCreatureDisplay(c, profile.creatures.length > 1 && profile.activeCreatureIndex === i)).join(', ')
       }),
       this.i18n.t('profile.inventory', {
         inventory: formatInventory(profile)
       })
-    ].join(' '));
+    ].join(' ');
+
+    // ssh-chat rejects lines over 1024 bytes. Keep each entry intact.
+    let line = '';
+    for (const entry of text.split(', ')) {
+      if (Buffer.byteLength(line + ', ' + entry) > 1024) {
+        if (line) this.bot.send(line);
+        line = '';
+      }
+      line = line ? line + ', ' + entry : entry;
+    }
+    this.bot.send(line);
   }
 
   chooseCreature(nickname: string, index: string) {
-    const i = parseInt(index);
-    const profile = this.getOrCreateProfile(nickname);
-    if (!i || !profile.creatures[i - 1]) {
+    const i = /^\d+$/.test(index) ? Number(index) : 0;
+    const profile = this.userProfiles[nickname];
+    if (!i || !profile?.creatures[i - 1]) {
       this.bot.send(this.i18n.t('profile.creature_not_found'));
       return;
     }
     const creature = profile.creatures[i - 1];
     profile.activeCreatureIndex = i - 1;
+    this.store.save([nickname]);
     this.bot.send(this.i18n.t('profile.creature_selected', { creature: creature.name }));
   }
 
   showHelp() {
-    this.bot.send(this.i18n.t('help.available_commands')
-      + Object.keys(this.commands).map(v => GAME_CONFIG.COMMAND_PREFIX + v).join(', ')
-    );
+    this.bot.send(this.i18n.t('help.available_commands'));
   }
 }

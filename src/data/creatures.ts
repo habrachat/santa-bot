@@ -2,6 +2,7 @@ import { CreatureBase } from "../models/CreatureBase.ts";
 
 export default Object.freeze([
   {
+    "id": "elf",
     "name": "😠 Ворчливый эльф",
     "evolutions": [
       {
@@ -34,6 +35,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "dragon",
     "name": "🐉 Мишуровый дракон",
     "evolutions": [
       {
@@ -66,6 +68,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "chonk",
     "name": "❄️ Морозный Чонк",
     "evolutions": [
       {
@@ -98,6 +101,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "kraken",
     "name": "🍬 Конфетно-тросточный Кракен",
     "evolutions": [
       {
@@ -130,6 +134,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "yeti",
     "name": "🔔 Джингл Белл Йети",
     "evolutions": [
       {
@@ -162,6 +167,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "snowman",
     "name": "☃️ Пухлый снеговик",
     "evolutions": [
       {
@@ -194,6 +200,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "goblin",
     "name": "🌲 Шишковый Гоблин",
     "evolutions": [
       {
@@ -226,6 +233,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "nutcracker",
     "name": "🎄 Щелкунчик",
     "evolutions": [
       {
@@ -258,6 +266,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "gnome",
     "name": "🎁 Упакованный в подарок Гном",
     "evolutions": [
       {
@@ -290,6 +299,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "reindeer",
     "name": "🦌 Шатающийся северный олень",
     "evolutions": [
       {
@@ -322,6 +332,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "gremlin",
     "name": "🍪 Пряничный гремлин",
     "evolutions": [
       {
@@ -354,6 +365,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "sloth",
     "name": "🛷 Ленивец на санях",
     "evolutions": [
       {
@@ -386,6 +398,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "snowflake",
     "name": "❄️ Веселая снежинка",
     "evolutions": [
       {
@@ -418,6 +431,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "sweater",
     "name": "🧶 Липкий свитер-зверь",
     "evolutions": [
       {
@@ -450,6 +464,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "carrot",
     "name": "🥕 Рождественская морковка",
     "evolutions": [
       {
@@ -482,6 +497,7 @@ export default Object.freeze([
     ]
   },
   {
+    "id": "socks",
     "name": "🧦 Носки для Санты",
     "evolutions": [
       {

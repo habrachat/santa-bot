@@ -1,23 +1,27 @@
 {
   "events": {
-    "wild_creature_appears": "Появилось дикое существо **{{name}}**! Набери _{{COMMAND_PREFIX}}catch_, чтобы поймать!",
-    "item_appears": "**Появился предмет или монеты!** Введи _{{COMMAND_PREFIX}}collect_, чтобы забрать!",
+    "wild_creature_appears": "Появилось дикое существо **{{name}}**! У тебя две минуты. Набери _{{COMMAND_PREFIX}}catch_, чтобы поймать!",
+    "item_appears": "**Появился предмет или монеты!** У тебя две минуты. Введи _{{COMMAND_PREFIX}}collect_, чтобы забрать!",
     "catch_success": "{{player}} поймал дикое существо **{{creature}}**!",
     "collect_coins": "{{player}} забрал **{{amount}} монет**!",
     "collect_item": "{{player}} забрал **{{item}}**!"
   },
   "battles": {
-    "challenge": "{{challenger}} вызвал {{opponent}} на битву! {{opponent}}, вводи {{COMMAND_PREFIX}}accept чтобы сразиться или {{COMMAND_PREFIX}}decline, если зассал.",
+    "usage": "Чтобы вызвать игрока на бой, введи {{COMMAND_PREFIX}}battle ник (включая префикс)",
+    "challenge": "{{challenger}} вызывает {{opponent}} на бой! В течение минуты введи {{COMMAND_PREFIX}}accept {{challenger}} или {{COMMAND_PREFIX}}decline {{challenger}}.",
+    "choose": "Укажи соперника после {{COMMAND_PREFIX}}accept или {{COMMAND_PREFIX}}decline. Вызовы от игроков — {{names}}.",
     "no_creatures": "{{player}}: у кого-то нет существ либо юзер не найден",
-    "cant_fight_me": "Ты не можешь вызвать меня",
+    "invalid_opponent": "Нельзя вызвать на бой себя или бота.",
+    "pending": "Вызов для {{opponent}} уже отправлен.",
+    "declined": "{{player}} отклонил вызов от {{challenger}}.",
     "no_battles": "У {{player}} нет битв.",
     "no_energy": "{{player}}: у одного из существ нет энергии",
-    "victory": "Существо игрока {{winner}} **{{winnerCreature}}** победило против существа игрока {{loser}} **{{loserCreature}}*!",
+    "victory": "Существо игрока {{winner}} **{{winnerCreature}}** победило против существа игрока {{loser}} **{{loserCreature}}**!",
     "item_stolen": "{{winner}} стырил **{{item}}** у {{loser}}!",
     "coins_stolen": "{{winner}} стырил **{{amount}} монет** у {{loser}}!"
   },
   "items": {
-    "usage": "Использование команды !use: введи название предмета и он будет применен к активному существу",
+    "usage": "Использование команды {{COMMAND_PREFIX}}use: введи название предмета и он будет применен к активному существу",
     "use_success": "{{player}} использовал **{{item}}** на существо **{{creature}}**.",
     "use_fail": "{{item}} нельзя использовать.",
     "no_item": "У {{player}} нет **{{item}}**!",
@@ -31,6 +35,6 @@
     "creature_selected": "**{{creature}}** теперь атакующий"
   },
   "help": {
-    "available_commands": "**Команды**: "
+    "available_commands": "{{COMMAND_PREFIX}}profile — профиль, {{COMMAND_PREFIX}}choose номер — выбрать существо, {{COMMAND_PREFIX}}use предмет — применить, {{COMMAND_PREFIX}}catch — поймать существо, {{COMMAND_PREFIX}}collect — забрать награду, {{COMMAND_PREFIX}}battle ник — вызвать, {{COMMAND_PREFIX}}accept ник — принять, {{COMMAND_PREFIX}}decline ник — отказаться."
   }
 }

@@ -1,4 +1,5 @@
 /id_*
 /data/profiles.json
+/data/game.sqlite*
 node_modules
 /dist

@@ -13,6 +13,7 @@ export class I18nManager {
     this.defaultLocale = defaultLocale;
     this.currentLocale = defaultLocale;
     this.loadTranslations();
+    if (!Object.hasOwn(this.translations, defaultLocale)) throw new Error('Invalid game.LOCALE in data/config.json: missing locale ' + defaultLocale);
   }
 
   loadTranslations() {
@@ -27,7 +28,7 @@ export class I18nManager {
         }
       });
     } catch (error) {
-      console.error('Failed to load translations:', error);
+      throw new Error('Failed to load translations', { cause: error });
     }
   }
 

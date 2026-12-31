@@ -1,3 +1,4 @@
+import items from '../data/items.ts';
 import { Creature } from "./Creature.ts";
 
 export interface Item {
@@ -5,17 +6,13 @@ export interface Item {
   effect: (creature: Creature, send: (msg: string) => void) => boolean;
 }
 
-export interface BattleRequest {
-  from: string;
-}
-
 export class UserProfile {
   creatures: Creature[] = [];
   coins: number = 0;
   items: Record<string, number> = {};
-  battleRequest: BattleRequest | undefined;
+  challenges = new Map<string, number>();
   activeCreatureIndex: number = 0;
-  static version = 2;
+  static version = 3;
 
   addCreature(creature: Creature): void {
     this.creatures.push(creature);
@@ -70,38 +67,40 @@ export class UserProfile {
     return this.items[itemName] || 0;
   }
 
-  setBattleRequest(from: string): void {
-    this.battleRequest = { from };
-  }
-
-  clearBattleRequest(): void {
-    delete this.battleRequest;
-  }
-
-  toJSON(): object {
+  toJSON() {
     return {
       creatures: this.creatures.map(creature => creature.toJSON()),
       coins: this.coins,
       items: { ...this.items },
       activeCreatureIndex: this.activeCreatureIndex,
+      challenges: [...this.challenges],
       version: UserProfile.version
     };
   }
 
-  static fromJSON(data: UserProfile & { version: number }): UserProfile {
-    if (data.version !== UserProfile.version) {
-      data.creatures = data.creatures.map(c => ({
-        stage: c.stage,
-        name: c.name,
-        energy: 0,
-        modifiers: { attack: 0, defense: 0, speed: 0 }
-      })) as Creature[];
-    }
+  static fromJSON(data: ReturnType<UserProfile['toJSON']>): UserProfile {
+    if (data.version !== UserProfile.version)
+      throw new Error(`Unsupported profile version: ${data.version}`);
     const profile = new UserProfile();
+    if (!Number.isSafeInteger(data.coins) || data.coins < 0 ||
+        !data.items || typeof data.items !== 'object' || Array.isArray(data.items))
+      throw new Error('Invalid inventory');
+    for (const [name, count] of Object.entries(data.items)) {
+      if (!items.some(item => item.name === name)) throw new Error('Unknown item: ' + name);
+      if (!Number.isSafeInteger(count) || count <= 0) throw new Error('Invalid quantity: ' + name);
+    }
+    for (const [name, deadline] of data.challenges) {
+      if (typeof name !== 'string' || (!Number.isSafeInteger(deadline) || deadline < 0))
+        throw new Error('Invalid challenge');
+      profile.challenges.set(name, deadline);
+    }
     profile.coins = data.coins;
     profile.items = { ...data.items };
-    profile.activeCreatureIndex = data.activeCreatureIndex || 0;
     profile.creatures = data.creatures.map(c => Creature.fromJSON(c));
+    const index = data.activeCreatureIndex;
+    if (!Number.isSafeInteger(index) || index < 0 || index >= Math.max(1, profile.creatures.length))
+      throw new Error('Invalid active creature');
+    profile.activeCreatureIndex = index;
     return profile;
   }
 }

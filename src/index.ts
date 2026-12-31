@@ -14,6 +14,7 @@ class GameBot {
   }
 
   setupEventHandlers() {
+    this.bot.once('ready', () => this.gameManager.resume());
     this.bot.on('message', (nickname, message) => {
       console.log(`Message from ${nickname}: ${message}`);
       this.gameManager.handleMessage(nickname, message);
@@ -23,21 +24,23 @@ class GameBot {
       console.log(`Event: ${event}`);
     });
 
-    process.on('SIGTERM', () => this.handleShutdown('SIGTERM'));
-    process.on('SIGINT', () => this.handleShutdown('SIGINT'));
+    this.bot.on('fatal', () => this.handleShutdown(1));
+    process.on('SIGTERM', () => this.handleShutdown(0, 'SIGTERM'));
+    process.on('SIGINT', () => this.handleShutdown(0, 'SIGINT'));
   }
 
-  handleShutdown(signal: string) {
-    console.log(`${signal} signal received.`);
-    this.gameManager.saveProfiles();
-    process.exit(0);
+  handleShutdown(code: number, signal?: string) {
+    if (signal) console.log(`${signal} signal received.`);
+    this.bot.close();
+    this.gameManager.store.close();
+    process.exit(code);
   }
 
   startEventLoop() {
     setInterval(() => {
-      this.gameManager.saveProfiles();
-      this.gameManager.updateActivity();
+      if (!this.bot.ready) return;
       this.gameManager.spawnRandomEvent();
+      this.gameManager.updateActivity();
     }, GAME_CONFIG.EVENT_INTERVAL);
   }
 

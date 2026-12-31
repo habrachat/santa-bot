@@ -35,7 +35,9 @@ export default Object.freeze([
   {
     name: "Зелье эволюции",
     effect: (creature) => {
+      const stage = creature.stage;
       creature.evolve();
+      return creature.stage !== stage;
     }
   },
   {
